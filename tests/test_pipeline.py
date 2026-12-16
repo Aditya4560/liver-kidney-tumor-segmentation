@@ -150,3 +150,23 @@ def test_dataloader_smoke():
     assert imgs.shape == (4, 1, 128, 128)
     assert masks.shape == (4, 128, 128)
     assert len(val_loader) == 1
+
+
+def test_single_slice_folder_split_is_not_empty(tmp_path):
+    (tmp_path / "images").mkdir()
+    (tmp_path / "masks").mkdir()
+    img = (np.random.rand(64, 64) * 255).astype(np.uint8)
+    msk = np.zeros((64, 64), dtype=np.uint8)
+    msk[10:30, 10:30] = 1
+    Image.fromarray(img).save(tmp_path / "images" / "case01.png")
+    Image.fromarray(msk).save(tmp_path / "masks" / "case01.png")
+
+    train_loader, val_loader = build_dataloaders(
+        dataset_type="slices",
+        data_dir=tmp_path,
+        organ="liver",
+        img_size=64,
+        batch_size=1,
+    )
+    assert len(train_loader) == 1
+    assert len(val_loader) == 1

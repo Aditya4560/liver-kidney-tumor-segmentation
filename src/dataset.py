@@ -211,7 +211,7 @@ class SyntheticAbdominalTumorDataset(Dataset):
         image = image.copy()
         mask = _remap_mask(mask, self.organ, self.task, source_kind="unified")
         if self.augment:
-            image, mask = _augment_pair(image, mask, np.random.default_rng())
+            image, mask = _augment_pair(image, mask, np.random.default_rng(self.seed + idx * 104729))
         return torch.from_numpy(image).unsqueeze(0).float(), torch.from_numpy(mask).long()
 
 
@@ -363,7 +363,7 @@ class MedicalNiftiDataset(Dataset):
         mask = _remap_mask(np.take(seg, z, axis=axis), self.organ, self.task, self.source_kind)
         image, mask = _resize_pair(image, mask, self.img_size)
         if self.augment:
-            image, mask = _augment_pair(image, mask, np.random.default_rng())
+            image, mask = _augment_pair(image, mask, np.random.default_rng(self.seed + idx * 104729))
         return torch.from_numpy(image).unsqueeze(0).float(), torch.from_numpy(mask).long()
 
 
@@ -373,7 +373,16 @@ LiTSNiftiDataset = MedicalNiftiDataset
 class SliceFolderDataset(Dataset):
     """Loads pre-extracted 2D slice pairs from `images/` and `masks/` folders."""
 
-    def __init__(self, root_dir, img_size=256, organ="both", task="multiclass", source_kind="unified", augment=False):
+    def __init__(
+        self,
+        root_dir,
+        img_size=256,
+        organ="both",
+        task="multiclass",
+        source_kind="unified",
+        augment=False,
+        seed=42,
+    ):
         root = Path(root_dir)
         img_dir, msk_dir = root / "images", root / "masks"
         if not img_dir.is_dir() or not msk_dir.is_dir():
@@ -384,6 +393,7 @@ class SliceFolderDataset(Dataset):
         self.task = task
         self.source_kind = source_kind
         self.augment = augment
+        self.seed = seed
         self.pairs = []
 
         exts = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".npy"}
@@ -418,7 +428,7 @@ class SliceFolderDataset(Dataset):
         mask = _remap_mask(self._read(msk_path, is_mask=True), self.organ, self.task, self.source_kind)
         image, mask = _resize_pair(image, mask, self.img_size)
         if self.augment:
-            image, mask = _augment_pair(image, mask, np.random.default_rng())
+            image, mask = _augment_pair(image, mask, np.random.default_rng(self.seed + idx * 104729))
         return torch.from_numpy(image).unsqueeze(0).float(), torch.from_numpy(mask).long()
 
 
@@ -485,14 +495,21 @@ def build_dataloaders(
             raise ValueError("--data-dir is required for --dataset slices")
         root = Path(data_dir)
         if (root / "train").is_dir() and (root / "val").is_dir():
-            train_ds = SliceFolderDataset(root / "train", img_size=img_size, organ=organ, task=task, augment=True)
-            val_ds = SliceFolderDataset(root / "val", img_size=img_size, organ=organ, task=task, augment=False)
+            train_ds = SliceFolderDataset(
+                root / "train", img_size=img_size, organ=organ, task=task, augment=True, seed=seed
+            )
+            val_ds = SliceFolderDataset(
+                root / "val", img_size=img_size, organ=organ, task=task, augment=False, seed=seed
+            )
         else:
-            full_ds = SliceFolderDataset(root, img_size=img_size, organ=organ, task=task, augment=False)
-            n_val = max(1, int(round(len(full_ds) * val_split)))
-            n_train = max(1, len(full_ds) - n_val)
-            gen = torch.Generator().manual_seed(seed)
-            train_ds, val_ds = torch.utils.data.random_split(full_ds, [n_train, len(full_ds) - n_train], generator=gen)
+            full_ds = SliceFolderDataset(root, img_size=img_size, organ=organ, task=task, augment=False, seed=seed)
+            if len(full_ds) == 1:
+                train_ds, val_ds = full_ds, full_ds
+            else:
+                n_val = max(1, int(round(len(full_ds) * val_split)))
+                n_train = len(full_ds) - n_val
+                gen = torch.Generator().manual_seed(seed)
+                train_ds, val_ds = torch.utils.data.random_split(full_ds, [n_train, n_val], generator=gen)
     else:
         raise ValueError(f"Unknown dataset '{dataset_type}'. Choose from: synthetic, lits, kits, slices")
 
